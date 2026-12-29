@@ -3,6 +3,8 @@ package com.fruitmachine.web;
 import com.fruitmachine.service.MachineNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -71,6 +73,15 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.NOT_FOUND, "The requested resource was not found");
         problem.setTitle("Not Found");
+        return problem;
+    }
+
+    @ExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class})
+    public ProblemDetail handleConcurrencyConflict(Exception ex) {
+        log.warn("Concurrent database conflict while processing request", ex);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Concurrent update conflict; please retry");
+        problem.setTitle("Conflict");
         return problem;
     }
 

@@ -48,5 +48,8 @@ class ColourListConverterTest {
     void rejectsMalformedJson() {
         assertThatThrownBy(() -> converter.convertToEntityAttribute("not-json"))
                 .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> converter.convertToEntityAttribute("[\"black\",]"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Trailing comma");
     }
 }

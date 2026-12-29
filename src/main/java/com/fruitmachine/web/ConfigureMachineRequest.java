@@ -34,6 +34,8 @@ public record ConfigureMachineRequest(
         @Schema(description = "Cost of a single paid spin in minor units (pence)", example = "100")
         @NotNull(message = "playCostPence is required")
         @Min(value = 1, message = "playCostPence must be at least 1")
+        @Max(value = MachineConfig.MAX_PLAY_COST_PENCE,
+                message = "playCostPence exceeds maximum safe value")
         Long playCostPence,
 
         @Schema(description = "Starting machine float in minor units (pence)", example = "10000")

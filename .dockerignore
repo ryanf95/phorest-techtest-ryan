@@ -1,0 +1,11 @@
+.git
+.gitignore
+.gitattributes
+.github
+.idea
+*.iml
+target
+README.md
+AI_USAGE.md
+compose.yaml
+Dockerfile

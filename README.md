@@ -4,14 +4,16 @@ A Spring Boot REST service implementing a configurable virtual Fruit Machine.
 
 ## Tech Stack
 - Java 21
-- Spring Boot 4.2.1 (Web MVC, Validation, Data JPA, H2, Actuator)
+- Spring Boot 4.2.1 (Web MVC, Validation, Data JPA, Flyway, H2 / PostgreSQL, Actuator + Micrometer)
 - SpringDoc OpenAPI / Swagger UI
+- Docker / Docker Compose (non-root multi-stage build + PostgreSQL 17)
+- GitHub Actions CI (Maven verify, Trivy CVE & misconfiguration scanning, CodeQL SAST, Dependabot)
 - Maven Wrapper (`mvnw` / `mvnw.cmd`)
 - JUnit 5
 
 ## Running the Project
 
-### Start the service
+### Option 1: Standalone (zero external setup — H2 + Flyway)
 ```bash
 # macOS / Linux
 ./mvnw spring-boot:run
@@ -19,6 +21,12 @@ A Spring Boot REST service implementing a configurable virtual Fruit Machine.
 # Windows
 mvnw.cmd spring-boot:run
 ```
+
+### Option 2: Containerised with PostgreSQL (Docker Compose)
+```bash
+docker compose up --build
+```
+Starts PostgreSQL 17 and the Spring Boot service using the `postgres` profile, running the same Flyway migration (`V1__create_fruit_machines_table.sql`) with `spring.jpa.hibernate.ddl-auto=validate`.
 
 Once running:
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
@@ -73,7 +81,7 @@ curl -s -X PUT http://localhost:8080/api/v1/machines/custom-1 \
 - **Shortfall & free plays:** When a non-jackpot prize exceeds the float, the machine pays the remaining float (reducing it to `0`) and credits `Math.ceilDiv(shortfall, playCost)` free plays so the player is never shortchanged on fractional shortfalls. Free plays are tracked as `freePlaysAvailable` on the machine (modelling a physical cabinet without user accounts) and auto-redeemed on subsequent spins. Per the brief, shortfall free plays never apply to a Jackpot.
 - **Prize evaluation precedence & O(N) scaling:** Rules are modelled as an extensible Strategy chain (`PrizeRule`: `JackpotRule` → `FullHouseRule` → `AdjacentMatchRule`) evaluated against a single-pass $O(N)$ `SpinAnalysis`. When `slotCount > colours.size()`, `SpinAnalysis` applies the Pigeonhole Principle to skip `HashSet` allocation altogether ($O(1)$ auxiliary space). Duplicate colours in configuration are rejected (case-insensitively) rather than silently deduplicated so spin probabilities are never distorted unexpectedly.
 - **Security (OWASP):** Spins use `SecureRandom` behind a `SlotSpinner` interface (OWASP A02) for unpredictable production outcomes and deterministic unit tests. `MachineConfig` enforces explicit bounds (`slotCount <= 100,000`, `colours <= 10,000`, `Colour.MAX_LENGTH <= 64`) to guard against resource exhaustion (OWASP API4).
-- **State management, concurrency & observability:** Persisted via Spring Data JPA + H2 (`ColourListConverter` stores palettes as a single JSON `CLOB` column to avoid `@ElementCollection` N+1 inserts for large colour lists). Concurrent plays and reconfigurations acquire a row-level `PESSIMISTIC_WRITE` lock inside `@Transactional` (CP consistency on the money path, verified by a 20-thread integration test) with `@Version` as defense in depth. Structured SLF4J audit logs and Micrometer counters (`fruitmachine.plays.total`, `fruitmachine.payout.pence.total`, `fruitmachine.freeplays.credited.total`) are emitted on every spin.
+- **State management, concurrency & observability:** Persisted via Spring Data JPA with Flyway schema migrations (`V1__create_fruit_machines_table.sql`, including database-level `CHECK` constraints) and `spring.jpa.hibernate.ddl-auto=validate`. Runs standalone on H2 by default (zero external dependencies) and switches cleanly to PostgreSQL 17 via the `postgres` Spring profile in `compose.yaml`. `ColourListConverter` stores palettes as a single JSON `TEXT` column (avoiding both `@ElementCollection` N+1 inserts and PostgreSQL `@Lob`/`OID` mismatches). Concurrent plays and reconfigurations acquire a row-level `PESSIMISTIC_WRITE` lock inside `@Transactional` (CP consistency on the money path, verified by a 20-thread integration test) with `@Version` as defense in depth. Structured SLF4J audit logs and Micrometer counters (`fruitmachine.plays.total`, `fruitmachine.payout.pence.total`, `fruitmachine.freeplays.credited.total`) are emitted on every spin.
 - **Large JSON payload guard:** `POST /api/v1/machines/{id}/play` returns `slots` inline by default for machines with `<= 1,000` slots, and automatically omits `slots` (`slotsIncluded: false`, while always returning `slotCount`) above `1,000` slots unless explicitly overridden via `?includeSlots=true|false`.
 - **Error handling (OWASP A05):** Centralised `@RestControllerAdvice` returns RFC 7807 `ProblemDetail` (`application/problem+json`) with structured validation errors and generic safe messages for malformed JSON or unexpected errors—never leaking stack traces or internal class names. H2 console is disabled by default (`dev` profile only) and Actuator exposes only `health` and `metrics`.
 
@@ -92,7 +100,7 @@ Intentionally omitted to stay focused within the 4-hour budget (and how I would 
 - **Authentication & RBAC (OWASP A01/A07):** Add OAuth2/JWT with Spring Security, separating player endpoints (`/play`, `/state`) from admin/operator endpoints (`/admin/machines/{id}/config`, float top-ups).
 - **Player wallets & idempotency:** Move free-play balances to a per-user `PlayerWallet` and require `Idempotency-Key` headers on `POST /play` so client retries never double-charge or double-spin.
 - **Append-only spin & money ledger:** Record every stake, payout, float adjustment, and config version immutably alongside the current balance.
-- **Production persistence, rate limiting & IaC:** Replace H2 with PostgreSQL + Flyway migrations, add API-gateway/Bucket4j rate limiting, and provision infrastructure via Terraform (ECS/EKS, managed RDS, Secrets Manager, GitHub OIDC deploys).
+- **Production infrastructure & rate limiting:** Add API-gateway/Bucket4j rate limiting and provision cloud infrastructure via Terraform (ECS/EKS, managed RDS PostgreSQL, Secrets Manager, GitHub OIDC deploys).
 - **Distributed scaling (CAP & Saga):** Keep the money/float path strictly **CP** (single-writer row-locked primary DB, failing closed on partition) while keeping analytics/reporting **AP** via async events. When splitting into separate `WalletService` and `FruitMachineService` microservices, replace single-DB ACID with an **Orchestrated Saga + Transactional Outbox** (`ReserveStake` → `ExecuteSpin` → `SettlePayout`), using backward compensation (`ReleaseStake`) if spin fails before commit and idempotent forward recovery if payout settlement fails after a spin result has been revealed.
 
 ## AI Usage

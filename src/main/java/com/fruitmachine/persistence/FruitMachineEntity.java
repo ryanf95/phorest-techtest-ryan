@@ -10,7 +10,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
-import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
@@ -31,9 +30,8 @@ public class FruitMachineEntity {
     @Column(name = "slot_count", nullable = false)
     private int slotCount;
 
-    @Lob
     @Convert(converter = ColourListConverter.class)
-    @Column(name = "colours_json", nullable = false)
+    @Column(name = "colours_json", columnDefinition = "TEXT", nullable = false)
     private List<Colour> colours;
 
     @Column(name = "small_prize_adjacent_count", nullable = false)

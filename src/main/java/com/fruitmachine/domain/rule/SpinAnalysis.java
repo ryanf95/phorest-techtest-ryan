@@ -36,6 +36,9 @@ public record SpinAnalysis(
 
         int size = slots.size();
         Colour first = slots.get(0);
+        if (first == null) {
+            throw new IllegalArgumentException("slots must not contain null entries");
+        }
         Colour previous = first;
 
         boolean allSame = true;
@@ -51,6 +54,9 @@ public record SpinAnalysis(
 
         for (int i = 1; i < size; i++) {
             Colour current = slots.get(i);
+            if (current == null) {
+                throw new IllegalArgumentException("slots must not contain null entries");
+            }
             if (!current.equals(first)) {
                 allSame = false;
             }

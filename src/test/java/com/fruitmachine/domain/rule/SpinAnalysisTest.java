@@ -57,6 +57,13 @@ class SpinAnalysisTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> SpinAnalysis.analyse(List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+
+        java.util.List<Colour> withNull = new java.util.ArrayList<>();
+        withNull.add(Colour.BLACK);
+        withNull.add(null);
+        assertThatThrownBy(() -> SpinAnalysis.analyse(withNull))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("null");
     }
 
     @Test

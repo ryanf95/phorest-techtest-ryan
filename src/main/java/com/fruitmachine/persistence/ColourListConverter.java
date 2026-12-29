@@ -100,7 +100,10 @@ public class ColourListConverter implements AttributeConverter<List<Colour>, Str
                 if (trimmed.charAt(index) != ',') {
                     throw new IllegalStateException("Expected ',' at index " + index + " in colours JSON");
                 }
-                index++;
+                index = skipWhitespace(trimmed, index + 1, end);
+                if (index >= end) {
+                    throw new IllegalStateException("Trailing comma in colours JSON");
+                }
             }
         }
         return Collections.unmodifiableList(result);
