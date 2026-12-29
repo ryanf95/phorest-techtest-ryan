@@ -7,5 +7,6 @@
 target
 README.md
 AI_USAGE.md
+docs
 compose.yaml
 Dockerfile
