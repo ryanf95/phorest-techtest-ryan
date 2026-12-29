@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM eclipse-temurin:25-jdk-alpine AS builder
 WORKDIR /workspace
 
 COPY .mvn .mvn
@@ -8,7 +8,7 @@ COPY mvnw pom.xml ./
 COPY src src
 RUN chmod +x mvnw && ./mvnw package -DskipTests -B
 
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:25-jre-alpine AS runtime
 WORKDIR /app
 
 # OWASP A05: Run as an unprivileged non-root user
