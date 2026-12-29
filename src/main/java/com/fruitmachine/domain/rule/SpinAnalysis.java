@@ -18,8 +18,20 @@ public record SpinAnalysis(
 ) {
 
     public static SpinAnalysis analyse(List<Colour> slots) {
+        return analyse(slots, Integer.MAX_VALUE);
+    }
+
+    /**
+     * Analyses slots in O(N) time. When {@code slots.size() > paletteSize}, the
+     * Pigeonhole Principle guarantees colours cannot all be distinct, avoiding
+     * {@link HashSet} allocation altogether (O(1) auxiliary space).
+     */
+    public static SpinAnalysis analyse(List<Colour> slots, int paletteSize) {
         if (slots == null || slots.isEmpty()) {
             throw new IllegalArgumentException("slots must not be null or empty");
+        }
+        if (paletteSize < 1) {
+            throw new IllegalArgumentException("paletteSize must be at least 1");
         }
 
         int size = slots.size();
@@ -27,12 +39,15 @@ public record SpinAnalysis(
         Colour previous = first;
 
         boolean allSame = true;
-        boolean allDistinct = true;
+        boolean allDistinct = size <= paletteSize;
         int currentRun = 1;
         int maxRun = 1;
 
-        Set<Colour> seen = new HashSet<>();
-        seen.add(first);
+        Set<Colour> seen = null;
+        if (allDistinct) {
+            seen = new HashSet<>(Math.min(size, paletteSize));
+            seen.add(first);
+        }
 
         for (int i = 1; i < size; i++) {
             Colour current = slots.get(i);
@@ -49,7 +64,7 @@ public record SpinAnalysis(
             }
             if (allDistinct && !seen.add(current)) {
                 allDistinct = false;
-                seen = null; // allow early GC when slotCount >> colourCount
+                seen = null; // allow early GC once a duplicate is found
             }
             previous = current;
         }

@@ -58,4 +58,16 @@ class SpinAnalysisTest {
         assertThatThrownBy(() -> SpinAnalysis.analyse(List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void skipsDistinctTrackingWhenSlotsExceedPaletteSizeByPigeonholePrinciple() {
+        List<Colour> slots = List.of(Colour.BLACK, Colour.WHITE, Colour.GREEN, Colour.BLACK, Colour.WHITE);
+
+        SpinAnalysis analysis = SpinAnalysis.analyse(slots, 3);
+
+        assertThat(analysis.slotCount()).isEqualTo(5);
+        assertThat(analysis.allSame()).isFalse();
+        assertThat(analysis.allDistinct()).isFalse();
+        assertThat(analysis.maxAdjacentRun()).isEqualTo(1);
+    }
 }

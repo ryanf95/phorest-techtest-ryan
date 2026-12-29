@@ -218,4 +218,82 @@ class FruitMachineTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Expected 4 slots");
     }
+
+    @Test
+    void configurableAdjacentThresholdKRequiresKAdjacentSlotsForSmallPrize() {
+        MachineConfig config = new MachineConfig(6, Colour.DEFAULT_COLOURS, 3, 100L);
+
+        // Only 2 adjacent matching -> NONE when k = 3
+        List<Colour> pairOnly = List.of(
+                Colour.BLACK, Colour.BLACK, Colour.WHITE, Colour.GREEN, Colour.YELLOW, Colour.WHITE);
+        FruitMachine machinePair = new FruitMachine(config, 1_000L, (count, colours) -> pairOnly);
+        assertThat(machinePair.play().prizeType()).isEqualTo(PrizeType.NONE);
+
+        // 3 adjacent matching -> SMALL_PRIZE when k = 3
+        List<Colour> triple = List.of(
+                Colour.BLACK, Colour.WHITE, Colour.GREEN, Colour.GREEN, Colour.GREEN, Colour.YELLOW);
+        FruitMachine machineTriple = new FruitMachine(config, 1_000L, (count, colours) -> triple);
+        SpinOutcome outcome = machineTriple.play();
+        assertThat(outcome.prizeType()).isEqualTo(PrizeType.SMALL_PRIZE);
+        assertThat(outcome.payoutPence()).isEqualTo(500L);
+    }
+
+    @Test
+    void jackpotStillBeatsSmallPrizeWhenKEqualsSlotCount() {
+        MachineConfig config = new MachineConfig(5, Colour.DEFAULT_COLOURS, 5, 100L);
+        List<Colour> allSame = List.of(
+                Colour.GREEN, Colour.GREEN, Colour.GREEN, Colour.GREEN, Colour.GREEN);
+        FruitMachine machine = new FruitMachine(config, 2_000L, (count, colours) -> allSame);
+
+        SpinOutcome outcome = machine.play();
+
+        assertThat(outcome.prizeType()).isEqualTo(PrizeType.JACKPOT);
+        assertThat(outcome.payoutPence()).isEqualTo(2_100L);
+        assertThat(outcome.remainingFloatPence()).isZero();
+    }
+
+    @Test
+    void supportsHundredsOfColoursAndFullHouseAcrossManySlots() {
+        List<Colour> palette = java.util.stream.IntStream.range(0, 500)
+                .mapToObj(i -> new Colour("colour-" + i))
+                .toList();
+        MachineConfig config = new MachineConfig(10, palette, 3, 200L);
+        List<Colour> tenDistinct = palette.subList(0, 10);
+        FruitMachine machine = new FruitMachine(config, 1_000L, (count, colours) -> tenDistinct);
+
+        SpinOutcome outcome = machine.play();
+
+        // Updated float = 1000 + 200 = 1200 -> full house = 600
+        assertThat(outcome.prizeType()).isEqualTo(PrizeType.FULL_HOUSE);
+        assertThat(outcome.payoutPence()).isEqualTo(600L);
+        assertThat(outcome.remainingFloatPence()).isEqualTo(600L);
+    }
+
+    @Test
+    void handlesLargeSlotCountEfficientlyInLinearTime() {
+        int slotCount = 50_000;
+        List<Colour> palette = java.util.stream.IntStream.range(0, 500)
+                .mapToObj(i -> new Colour("c-" + i))
+                .toList();
+        MachineConfig config = new MachineConfig(slotCount, palette, 4, 100L);
+
+        // Alternating colours with a 4-adjacent run placed at the very end
+        List<Colour> largeSpin = new java.util.ArrayList<>(slotCount);
+        for (int i = 0; i < slotCount - 4; i++) {
+            largeSpin.add(palette.get(i % palette.size()));
+        }
+        Colour runColour = palette.get(499);
+        for (int i = 0; i < 4; i++) {
+            largeSpin.add(runColour);
+        }
+
+        FruitMachine machine = new FruitMachine(config, 5_000L, (count, colours) -> largeSpin);
+
+        SpinOutcome outcome = machine.play();
+
+        assertThat(outcome.slots()).hasSize(slotCount);
+        assertThat(outcome.prizeType()).isEqualTo(PrizeType.SMALL_PRIZE);
+        assertThat(outcome.payoutPence()).isEqualTo(500L);
+        assertThat(outcome.remainingFloatPence()).isEqualTo(4_600L);
+    }
 }
