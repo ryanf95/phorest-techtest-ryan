@@ -7,6 +7,8 @@ import com.fruitmachine.domain.SpinOutcome;
 import com.fruitmachine.domain.rule.PrizeEvaluator;
 import com.fruitmachine.persistence.FruitMachineEntity;
 import com.fruitmachine.persistence.FruitMachineRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Sort;
@@ -19,7 +21,7 @@ import java.util.regex.Pattern;
 
 /**
  * Application service coordinating transactional persistence, row-level locking,
- * and pure domain execution for fruit machines.
+ * observability metrics, and pure domain execution for fruit machines.
  */
 @Service
 public class FruitMachineService {
@@ -31,15 +33,26 @@ public class FruitMachineService {
     private final FruitMachineRepository repository;
     private final SlotSpinner spinner;
     private final PrizeEvaluator prizeEvaluator;
+    private final MeterRegistry meterRegistry;
+    private final Counter totalPayoutPenceCounter;
+    private final Counter totalFreePlaysCreditedCounter;
 
     public FruitMachineService(
             FruitMachineRepository repository,
             SlotSpinner spinner,
-            PrizeEvaluator prizeEvaluator
+            PrizeEvaluator prizeEvaluator,
+            MeterRegistry meterRegistry
     ) {
         this.repository = repository;
         this.spinner = spinner;
         this.prizeEvaluator = prizeEvaluator;
+        this.meterRegistry = meterRegistry;
+        this.totalPayoutPenceCounter = Counter.builder("fruitmachine.payout.pence.total")
+                .description("Cumulative prize payout in pence across all machines")
+                .register(meterRegistry);
+        this.totalFreePlaysCreditedCounter = Counter.builder("fruitmachine.freeplays.credited.total")
+                .description("Cumulative shortfall free plays credited across all machines")
+                .register(meterRegistry);
     }
 
     @Transactional(readOnly = true)
@@ -69,6 +82,8 @@ public class FruitMachineService {
 
         entity.applyOutcome(outcome);
         repository.save(entity);
+
+        recordPlayMetrics(outcome);
 
         log.info("Play completed machineId={} prizeType={} payoutPence={} shortfallPence={} "
                         + "freePlaysCredited={} freePlayUsed={} remainingFloatPence={} freePlaysRemaining={}",
@@ -128,6 +143,21 @@ public class FruitMachineService {
         if (machineId == null || !VALID_MACHINE_ID.matcher(machineId).matches()) {
             throw new IllegalArgumentException(
                     "machineId must be 1-64 characters containing only letters, digits, hyphens, or underscores");
+        }
+    }
+
+    private void recordPlayMetrics(SpinOutcome outcome) {
+        Counter.builder("fruitmachine.plays.total")
+                .description("Total spins executed")
+                .tag("prizeType", outcome.prizeType().name())
+                .tag("freePlayUsed", Boolean.toString(outcome.freePlayUsed()))
+                .register(meterRegistry)
+                .increment();
+        if (outcome.payoutPence() > 0) {
+            totalPayoutPenceCounter.increment(outcome.payoutPence());
+        }
+        if (outcome.freePlaysCredited() > 0) {
+            totalFreePlaysCreditedCounter.increment(outcome.freePlaysCredited());
         }
     }
 

@@ -22,8 +22,9 @@ mvnw.cmd spring-boot:run
 
 Once running:
 - Swagger UI: `http://localhost:8080/swagger-ui.html`
-- H2 Console: `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:mem:fruitmachine`, user: `sa`, empty password)
 - Health check: `http://localhost:8080/actuator/health`
+- Metrics: `http://localhost:8080/actuator/metrics` (`fruitmachine.plays.total`, `fruitmachine.payout.pence.total`, `fruitmachine.freeplays.credited.total`)
+- H2 Console *(disabled by default for OWASP A05; opt in with `--spring.profiles.active=dev`)*: `http://localhost:8080/h2-console` (JDBC URL: `jdbc:h2:mem:fruitmachine`, user: `sa`, empty password)
 
 ### Run tests
 ```bash
@@ -35,7 +36,34 @@ mvnw.cmd test
 ```
 
 ## API Endpoints
-*(Document endpoints as you implement Part 4.)*
+A `"default"` machine (`4` slots, `["black", "white", "green", "yellow"]`, `k = 2`, `playCostPence = 100`, `floatPence = 10000`) is seeded automatically on startup.
+
+| Method & Path | Description |
+|---|---|
+| `GET /api/v1/machines` | List all configured machines |
+| `GET /api/v1/machines/{id}` | Read current float, free plays, configuration, and `fullHousePossible` |
+| `PUT /api/v1/machines/{id}` | Create or reconfigure a machine (resets float and free plays) |
+| `POST /api/v1/machines/{id}/play` | Spin, evaluate, persist updated float/free plays, return outcome (`?includeSlots=true\|false` optional; auto-omitted above `1,000` slots) |
+
+### Quick Examples
+```bash
+# Inspect default machine
+curl -s http://localhost:8080/api/v1/machines/default
+
+# Play the default machine
+curl -s -X POST http://localhost:8080/api/v1/machines/default/play
+
+# Configure a custom machine (6 slots, k = 3, £2.00 play cost, £50.00 starting float)
+curl -s -X PUT http://localhost:8080/api/v1/machines/custom-1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "slotCount": 6,
+    "colours": ["black", "white", "green", "yellow", "red", "blue"],
+    "smallPrizeAdjacentCount": 3,
+    "playCostPence": 200,
+    "startingFloatPence": 5000
+  }'
+```
 
 ## Architecture & Engineering Decisions
 
@@ -45,7 +73,9 @@ mvnw.cmd test
 - **Shortfall & free plays:** When a non-jackpot prize exceeds the float, the machine pays the remaining float (reducing it to `0`) and credits `Math.ceilDiv(shortfall, playCost)` free plays so the player is never shortchanged on fractional shortfalls. Free plays are tracked as `freePlaysAvailable` on the machine (modelling a physical cabinet without user accounts) and auto-redeemed on subsequent spins. Per the brief, shortfall free plays never apply to a Jackpot.
 - **Prize evaluation precedence & O(N) scaling:** Rules are modelled as an extensible Strategy chain (`PrizeRule`: `JackpotRule` → `FullHouseRule` → `AdjacentMatchRule`) evaluated against a single-pass $O(N)$ `SpinAnalysis`. When `slotCount > colours.size()`, `SpinAnalysis` applies the Pigeonhole Principle to skip `HashSet` allocation altogether ($O(1)$ auxiliary space). Duplicate colours in configuration are rejected (case-insensitively) rather than silently deduplicated so spin probabilities are never distorted unexpectedly.
 - **Security (OWASP):** Spins use `SecureRandom` behind a `SlotSpinner` interface (OWASP A02) for unpredictable production outcomes and deterministic unit tests. `MachineConfig` enforces explicit bounds (`slotCount <= 100,000`, `colours <= 10,000`, `Colour.MAX_LENGTH <= 64`) to guard against resource exhaustion (OWASP API4).
-- **State management & concurrency:** *(To be documented in Part 4: JPA/H2 persistence with `PESSIMISTIC_WRITE` row locking inside `@Transactional` boundaries.)*
+- **State management, concurrency & observability:** Persisted via Spring Data JPA + H2 (`ColourListConverter` stores palettes as a single JSON `CLOB` column to avoid `@ElementCollection` N+1 inserts for large colour lists). Concurrent plays and reconfigurations acquire a row-level `PESSIMISTIC_WRITE` lock inside `@Transactional` (CP consistency on the money path, verified by a 20-thread integration test) with `@Version` as defense in depth. Structured SLF4J audit logs and Micrometer counters (`fruitmachine.plays.total`, `fruitmachine.payout.pence.total`, `fruitmachine.freeplays.credited.total`) are emitted on every spin.
+- **Large JSON payload guard:** `POST /api/v1/machines/{id}/play` returns `slots` inline by default for machines with `<= 1,000` slots, and automatically omits `slots` (`slotsIncluded: false`, while always returning `slotCount`) above `1,000` slots unless explicitly overridden via `?includeSlots=true|false`.
+- **Error handling (OWASP A05):** Centralised `@RestControllerAdvice` returns RFC 7807 `ProblemDetail` (`application/problem+json`) with structured validation errors and generic safe messages for malformed JSON or unexpected errors—never leaking stack traces or internal class names. H2 console is disabled by default (`dev` profile only) and Actuator exposes only `health` and `metrics`.
 
 ## Spec Observations & Design Tensions
 The implementation follows the brief faithfully, while noting several real-world design tensions worth discussing for a production system:
@@ -63,6 +93,7 @@ Intentionally omitted to stay focused within the 4-hour budget (and how I would 
 - **Player wallets & idempotency:** Move free-play balances to a per-user `PlayerWallet` and require `Idempotency-Key` headers on `POST /play` so client retries never double-charge or double-spin.
 - **Append-only spin & money ledger:** Record every stake, payout, float adjustment, and config version immutably alongside the current balance.
 - **Production persistence, rate limiting & IaC:** Replace H2 with PostgreSQL + Flyway migrations, add API-gateway/Bucket4j rate limiting, and provision infrastructure via Terraform (ECS/EKS, managed RDS, Secrets Manager, GitHub OIDC deploys).
+- **Distributed scaling (CAP & Saga):** Keep the money/float path strictly **CP** (single-writer row-locked primary DB, failing closed on partition) while keeping analytics/reporting **AP** via async events. When splitting into separate `WalletService` and `FruitMachineService` microservices, replace single-DB ACID with an **Orchestrated Saga + Transactional Outbox** (`ReserveStake` → `ExecuteSpin` → `SettlePayout`), using backward compensation (`ReleaseStake`) if spin fails before commit and idempotent forward recovery if payout settlement fails after a spin result has been revealed.
 
 ## AI Usage
 See [AI_USAGE.md](AI_USAGE.md) for a log of how AI tooling was used, where it helped, and where output was adjusted or rejected.
