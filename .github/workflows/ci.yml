@@ -67,6 +67,27 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+      - name: Smoke test Docker Compose stack with PostgreSQL 17
+        run: |
+          set -euo pipefail
+          docker compose up -d --build --wait --wait-timeout 90
+          curl -fsS http://localhost:8080/actuator/health | grep -q '"status":"UP"'
+          curl -fsS http://localhost:8080/api/v1/machines/default | grep -q '"floatPence":10000'
+          curl -fsS -X POST http://localhost:8080/api/v1/machines/default/play | grep -q '"prizeType":'
+          curl -fsS -X PUT http://localhost:8080/api/v1/machines/pg-smoke \
+            -H "Content-Type: application/json" \
+            -d '{"slotCount":4,"colours":["black","white","green","yellow"],"smallPrizeAdjacentCount":2,"playCostPence":100,"startingFloatPence":500}' \
+            | grep -q '"id":"pg-smoke"'
+          curl -fsS -X POST http://localhost:8080/api/v1/machines/pg-smoke/play | grep -q '"machineId":"pg-smoke"'
+
+      - name: Tear down Compose stack
+        if: always()
+        run: |
+          if [ "${{ job.status }}" != "success" ]; then
+            docker compose logs --no-color
+          fi
+          docker compose down -v
+
   codeql:
     name: CodeQL SAST (Java / OWASP Top 10)
     runs-on: ubuntu-latest
